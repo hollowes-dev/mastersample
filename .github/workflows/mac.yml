@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        maquina: [macos-15-intel, macos-15]
+        maquina: [macos-15-intel, macos-15, macos-14, macos-26]
     runs-on: ${{ matrix.maquina }}
     steps:
       - uses: actions/checkout@v4

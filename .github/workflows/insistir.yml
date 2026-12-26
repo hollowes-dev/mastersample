@@ -1,0 +1,28 @@
+# O GitHub as vezes nao tem Mac livre e cancela antes de comecar.
+# Repete o pedido ate 12 vezes, e para assim que algum Mac tiver trabalhado nesta versao.
+name: Insistir
+on:
+  workflow_run:
+    workflows: ["Instalador Mac"]
+    types: [completed]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  repetir:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 12
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$(gh api "repos/$REPO/commits/main" -q .sha)" != "$SHA" ]; then echo "Ja existe versao mais nova"; exit 0; fi
+          for b in $(gh api "repos/$REPO/branches?per_page=100" -q '.[].name' | grep '^instalador-' || true); do
+            r=$(gh api "repos/$REPO/contents/resultado.txt?ref=$b" -H "Accept: application/vnd.github.raw" || true)
+            if [[ "$r" == *"$SHA"* ]]; then echo "Ja ha resultado em $b: $r"; exit 0; fi
+          done
+          gh run rerun "$RUN" -R "$REPO"
