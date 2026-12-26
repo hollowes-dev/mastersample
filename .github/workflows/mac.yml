@@ -1,0 +1,67 @@
+# Monta o instalador .pkg (Intel e Apple Silicon) num Mac do GitHub e testa com o auval da Apple
+name: Instalador Mac
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Montar
+        run: |
+          set -eo pipefail
+          mkdir -p entrega
+          {
+            sw_vers; xcodebuild -version
+            git clone --depth 1 -b 8.0.15 https://github.com/juce-framework/JUCE
+            cmake -S . -B obra -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+            cmake --build obra --config Release -j 3
+          } 2>&1 | tee entrega/montagem.log
+      - name: Teste da Apple
+        run: |
+          set -eo pipefail
+          S=obra/MasterSample_artefacts/Release
+          for p in "$S/AU/Master Sample.component" "$S/VST3/Master Sample.vst3" "$S/Standalone/Master Sample.app"; do
+            codesign --force --deep --sign - "$p"
+            codesign --verify --deep --strict "$p"
+            lipo -archs "$p/Contents/MacOS/Master Sample"
+          done
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$S/AU/Master Sample.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aumu Msmp Hlws 2>&1 | tee entrega/auval.log
+      - name: Pacote
+        run: |
+          set -eo pipefail
+          S=obra/MasterSample_artefacts/Release
+          mkdir -p raiz/Library/Audio/Plug-Ins/{Components,VST3} raiz/Applications
+          cp -R "$S/AU/Master Sample.component" raiz/Library/Audio/Plug-Ins/Components/
+          cp -R "$S/VST3/Master Sample.vst3" raiz/Library/Audio/Plug-Ins/VST3/
+          cp -R "$S/Standalone/Master Sample.app" raiz/Applications/
+          pkgbuild --analyze --root raiz partes.plist
+          # Sem isto o instalador poderia gravar por cima de uma copia em outra pasta
+          i=0
+          while /usr/libexec/PlistBuddy -c "Print :$i" partes.plist >/dev/null 2>&1; do
+            /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" partes.plist 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Add :$i:BundleIsRelocatable bool false" partes.plist
+            i=$((i+1))
+          done
+          pkgbuild --root raiz --component-plist partes.plist --identifier br.com.hollowes.mastersample --version 1.0.0 --install-location / entrega/Master-Sample.pkg
+          sudo installer -pkg entrega/Master-Sample.pkg -target /
+          ls -d "/Library/Audio/Plug-Ins/Components/Master Sample.component" "/Library/Audio/Plug-Ins/VST3/Master Sample.vst3" "/Applications/Master Sample.app"
+      - name: Entregar no ramo instalador
+        if: always()
+        run: |
+          cd entrega
+          echo "${{ job.status }} ${{ github.sha }}" > resultado.txt
+          git init -q -b instalador
+          git config user.name "Master Sample"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -qm "Instalador"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" instalador
