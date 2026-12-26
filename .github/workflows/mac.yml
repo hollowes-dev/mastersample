@@ -8,7 +8,12 @@ permissions:
   contents: write
 jobs:
   mac:
-    runs-on: macos-latest
+    # Dois tipos de Mac, porque as vezes um deles esta sem vaga; os dois montam a versao universal
+    strategy:
+      fail-fast: false
+      matrix:
+        maquina: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.maquina }}
     steps:
       - uses: actions/checkout@v4
       - name: Montar
@@ -59,9 +64,9 @@ jobs:
         run: |
           cd entrega
           echo "${{ job.status }} ${{ github.sha }}" > resultado.txt
-          git init -q -b instalador
+          git init -q -b "instalador-${{ matrix.maquina }}"
           git config user.name "Master Sample"
           git config user.email "actions@users.noreply.github.com"
           git add -A
           git commit -qm "Instalador"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" instalador
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "instalador-${{ matrix.maquina }}"
